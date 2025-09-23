@@ -1,29 +1,40 @@
-//define pins
-const byte dataPin = 2;                                 //Digital pin 2
-const int GROUND_PIN = 8;                               //switch relay ground
-const int VCC_PIN = 9;                                  //switch relay vcc
-const int PINS_COUNT = 2;                               //how many switched points
-const int SWITCH_PINS[PINS_COUNT] = {10,    11};        //set the pins that'll have the relays on it.
-const int SWITCH_RPM[PINS_COUNT]  = {1000, 1300};       //set the activation RPM points this coincides with the above pins.
+#include <Servo.h>
 
-//define global variables
-const int number_Of_Cylinders = 4;                      //2 rotor wankel engines fire like a 4 cylinder.
+//define servos
+Servo frontServo;
+Servo rearServo;
+
+//define pins
+//tachometer signal
+const byte dataPin = 2;  //Digital pin 2
+//PWM pins
+const int frontServoPin = 10;  //Digital pin 10
+const int rearServoPin = 11;   //Digital pin 11
+
+//init servo position
+int fPos = 90;
+int rPos = 90;
+
+//define engine parameters
+const int number_Of_Cylinders = 4;  //2 rotor wankel engines fire like a 4 cylinder.
 const int fires_Per_Rev = (number_Of_Cylinders / 2);
 
-//    RPM range and time intervals.
+//RPM range and time intervals.
 //minimum rpm interval. any "pulse" slower (greater, more time) than the interval is ignored.
-const int min_Rpm = 250;                                 //120000 is 120ms or 250 RPM
-const unsigned long minRpmInterval = (1 / (0.0166667 * min_Rpm * fires_Per_Rev)) * 1000 * 1000; //See below. The same but returns MS.
+const int min_Rpm = 250;                                                                           //120000 is 120ms or 250 RPM
+const unsigned long minRpmInterval = (1 / (0.0166667 * min_Rpm * fires_Per_Rev)) * 1000 * 1000;
+//open rpm
+const int open_Rpm = 3750;                                                                         //8000 is 8ms or 3750 RPM
+const unsigned long openRpmInterval = (1 / (0.0166667 * open_Rpm * fires_Per_Rev)) * 1000 * 1000;
 //debounce variables, any "pulse" quicker (smaller, less time) than the debounce is ignored.
-const int max_Rpm = 8000;                               //3750 is 3.75ms or 8000 RPM
-const unsigned long debounce = (1 / (0.0166667 * max_Rpm * fires_Per_Rev)) * 1000 * 1000;
+const int debounce_Rpm = 8000;                                                                     //3750 is 3.75ms or 8000 RPM
+const unsigned long debounce = (1 / (0.0166667 * debounce_Rpm * fires_Per_Rev)) * 1000 * 1000;
 
 //in milliseconds; how quick the loop updates the RPM triggers. 120ms is 250rpm; 60ms/500rpm; 42ms/700rpm
 const unsigned int update_Interval = minRpmInterval / 1000;
 
 volatile unsigned long rpm = 0;
 volatile bool newPulse = false;
-volatile bool skip = true;
 volatile unsigned long now;
 volatile unsigned long pulseInterval = 0;
 volatile unsigned long lastPulseTime;
@@ -34,7 +45,7 @@ volatile unsigned long hertz;
 
 //functions
 void rpmtrigger() {
-  now = micros(); 
+  now = micros();
   pulseInterval = now - lastPulseTime;
   lastPulseTime = now;
 
@@ -42,60 +53,71 @@ void rpmtrigger() {
   newPulse = true;
 }
 
-void setSwitchState(int rpm) {
-  for (int i = 0; i < PINS_COUNT; i++) {
-    if (rpm >= SWITCH_RPM[i]) {
-      digitalWrite(SWITCH_PINS[i], LOW); //LOW is typically off but with opto-isolated relays it's reverse
-    } else {
-      digitalWrite(SWITCH_PINS[i], HIGH); //HIGH is typically on but with opto-isolated relays it's reverse
-    }
-  }
-}
-
 void setup() {
-  // Define all switch pins as outputs
-  for (int i = 0; i < PINS_COUNT; i++) {
-    digitalWrite(SWITCH_PINS[i], HIGH); //HIGH is typically on but with opto-isolated relays it's reverse
-    pinMode(SWITCH_PINS[i], OUTPUT);
-  }
-
-  digitalWrite(VCC_PIN, HIGH);
-  pinMode(VCC_PIN, OUTPUT);
-
-  digitalWrite(GROUND_PIN, LOW);
-  pinMode(GROUND_PIN, OUTPUT);
-
   Serial.begin(9600);
+  //Setup tachometer input pin
   pinMode(dataPin, INPUT_PULLUP);
+  //when the signal is FALLING on the dataPin run the rpmtrigger function.
   attachInterrupt(digitalPinToInterrupt(dataPin), rpmtrigger, FALLING);
+
+  //Setup Servos pin
+  frontServo.attach(frontServoPin);
+  rearServo.attach(rearServoPin);
+  //set initial position
+  frontServo.write(fPos);
+  rearServo.write(rPos);
 }
 
 void loop() {
-  if (newPulse)
-  {
+  if (newPulse) {
     newPulse = false;
-    if (pulseInterval > debounce)
-    {
-      if (pulseInterval < minRpmInterval)
-      {
+    //Again, the intervals between pulses are smaller the higher the RPM so the logic here seems counter.
+    //filter noise
+    if (pulseInterval > debounce) {
+      //if in rpm range do this...
+      if (pulseInterval < minRpmInterval) {
         rpm = (hertz * 60) / fires_Per_Rev;
+        //if above openRpmInterval open the ports...
+        if (pulseInterval < openRpmInterval) {
+          //front and rear rotate opposite directions
+          if (fPos <= 180) {
+            frontServo.write(fPos);  // tell servo to go to position in variable 'pos'
+            fPos++;
+          }
+          if (rPos >= 0) {
+            rearServo.write(rPos);
+            rPos--;
+          }
+        }
+        // ...else close the ports.
+        else {
+          if (fPos >= 90) {
+            frontServo.write(fPos);
+            fPos--;
+          }
+          if (rPos <= 90) {
+            rearServo.write(rPos);
+            rPos++;
+          }
+        }
       }
-      else
-      {
+      //...else do that.
+      else {
         rpm = 0;
       }
 
-        setSwitchState(rpm);
-
-        Serial.print("RPM = ");
-        Serial.print(rpm);
-        Serial.print(" Hz = ");
-        Serial.print(hertz);
-        Serial.print(" Time = ");
-        Serial.print(lastPulseTime);
-        Serial.println();
+      //Serial outputs for troubleshooting
+      Serial.print("RPM = ");
+      Serial.print(rpm);
+      Serial.print(" Hz = ");
+      Serial.print(hertz);
+      Serial.print(" Time = ");
+      Serial.print(lastPulseTime);
+      Serial.print(" Front Servo Position = ");
+      Serial.print(fPos);
+      Serial.print(" Rear Servo Position = ");
+      Serial.print(rPos);
+      Serial.println();
     }
-
-    //delay(update_Interval);
   }
 }
