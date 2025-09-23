@@ -12,8 +12,9 @@ const int frontServoPin = 10;  //Digital pin 10
 const int rearServoPin = 11;   //Digital pin 11
 
 //init servo position
-int fPos = 90;
-int rPos = 90;
+//s5 front is clockwise rear is anti-clockwise, s4 is opposite
+int fPos = 68; //s5 closed
+int rPos = 112; //s5 closed
 
 //define engine parameters
 const int number_Of_Cylinders = 4;  //2 rotor wankel engines fire like a 4 cylinder.
@@ -64,8 +65,8 @@ void setup() {
   frontServo.attach(frontServoPin);
   rearServo.attach(rearServoPin);
   //set initial position
-  frontServo.write(fPos);
-  rearServo.write(rPos);
+  frontServo.write(fPos); //start closed
+  rearServo.write(rPos); //start closed
 }
 
 void loop() {
@@ -81,7 +82,7 @@ void loop() {
         if (pulseInterval < openRpmInterval) {
           //front and rear rotate opposite directions
           if (fPos <= 180) {
-            frontServo.write(fPos);  // tell servo to go to position in variable 'pos'
+            frontServo.write(fPos);  //
             fPos++;
           }
           if (rPos >= 0) {
